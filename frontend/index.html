@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Escuta-Saúde | Inteligência Territorial SUS vs. Planos Privados</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@14.1.3/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.7/dist/purify.min.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <!-- Cabeçalho -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+          <h1 class="text-xl font-bold tracking-tight text-white">Escuta-Saúde</h1>
+          <span class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Base 2026</span>
+        </div>
+        <p class="text-xs text-slate-400 mt-0.5">
+          Observatório Público vs. Privado: Infraestrutura CNES, Internações SIH/SUS, Cobertura ANS e Ouvidorias
+        </p>
+      </div>
+
+      <!-- Barra de Navegação e Busca Regional -->
+      <div class="flex flex-col sm:flex-row gap-2 w-full md:w-auto relative">
+        <select
+          id="select-uf"
+          class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-sky-500"
+        >
+          <option value="">Todas UFs (Brasil)</option>
+        </select>
+        <div class="relative w-full sm:w-80">
+          <input
+            id="input-busca"
+            type="text"
+            placeholder="Buscar município ou microrregião..."
+            autocomplete="off"
+            class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3.5 py-2 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-500"
+          />
+          <div id="dropdown-busca" class="hidden absolute left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-lg shadow-2xl max-h-72 overflow-y-auto z-40"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <!-- Coluna Principal: Indicadores e Gráficos Regionais (8 cols) -->
+    <section class="lg:col-span-8 space-y-6">
+      <!-- Banner da Região Selecionada -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <span id="badge-tipo-regiao" class="text-xs font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded bg-sky-500/10 text-sky-400 border border-sky-500/30">
+            Município
+          </span>
+          <h2 id="titulo-regiao" class="text-2xl font-bold text-white mt-1.5">Carregando...</h2>
+          <p id="subtitulo-regiao" class="text-sm text-slate-400">—</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button
+            id="btn-voltar-uf"
+            type="button"
+            class="hidden text-xs font-medium px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition"
+          >
+            ← Ver Estado
+          </button>
+          <button
+            id="btn-ver-microrregiao"
+            type="button"
+            class="hidden text-xs font-medium px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 transition"
+          >
+            Ver Microrregião →
+          </button>
+        </div>
+      </div>
+
+      <!-- Cards KPI -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <p class="text-xs text-slate-400">Cobertura Planos Privados</p>
+          <p id="kpi-cobertura" class="text-2xl font-bold text-sky-400 mt-1">—</p>
+          <p id="kpi-pop-sus" class="text-xs text-slate-500 mt-1">—</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <p class="text-xs text-slate-400">Leitos / 1k Usuários Reais</p>
+          <p id="kpi-leitos" class="text-base font-bold text-emerald-400 mt-1.5 leading-snug">—</p>
+          <p id="kpi-leitos-detalhe" class="text-xs text-slate-500 mt-1">SUS vs. Privado</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <p class="text-xs text-slate-400">Ocupação Real Leitos SUS</p>
+          <p id="kpi-ocupacao" class="text-2xl font-bold text-amber-400 mt-1">—</p>
+          <p id="kpi-invasao" class="text-xs text-slate-500 mt-1">—</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <p class="text-xs text-slate-400">Queixas Mensais / 100k</p>
+          <p id="kpi-queixas" class="text-base font-bold text-rose-400 mt-1.5 leading-snug">—</p>
+          <p id="kpi-criticidade" class="text-xs text-slate-500 mt-1">SUS vs. ANS</p>
+        </div>
+      </div>
+
+      <!-- Gráficos -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <h3 class="text-sm font-semibold text-slate-200 mb-3">Principais Motivos de Reclamação (2026)</h3>
+          <div class="h-64 relative">
+            <canvas id="chart-causas"></canvas>
+            <div id="vazio-causas" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-500 text-center px-6">
+              Sem registros suficientes de reclamação neste recorte.
+            </div>
+          </div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+          <h3 class="text-sm font-semibold text-slate-200 mb-3">Internações SUS por Especialidade (CID-10/mês)</h3>
+          <div class="h-64 relative">
+            <canvas id="chart-clinico"></canvas>
+            <div id="vazio-clinico" class="hidden absolute inset-0 flex items-center justify-center text-xs text-slate-500 text-center px-6">
+              Sem internações SIH/SUS registradas nesta unidade territorial (pacientes podem ser encaminhados a cidades-polo vizinhas).
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabela Detalhada (Microrregiões, Municípios ou Hospitais) -->
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 overflow-x-auto">
+        <h3 id="titulo-tabela" class="text-sm font-semibold text-slate-200 mb-3">Estabelecimentos Hospitalares na Região</h3>
+        <table class="w-full text-left text-xs text-slate-300">
+          <thead id="thead-tabela" class="text-slate-400 border-b border-slate-800"></thead>
+          <tbody id="tbody-tabela" class="divide-y divide-slate-800/60"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Coluna Lateral: Agente Analítico IA (4 cols) -->
+    <aside class="lg:col-span-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl flex flex-col h-[780px] sticky top-24">
+        <div class="p-4 border-b border-slate-800">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+              Agente Analítico Escuta-Saúde
+            </h3>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="alternarPainelPerguntas()" class="text-[11px] text-sky-400 hover:text-sky-300 underline">
+                Perguntas
+              </button>
+              <span class="text-[11px] text-slate-400 bg-slate-800 px-2 py-0.5 rounded">Read-Only</span>
+            </div>
+          </div>
+          <p class="text-xs text-slate-400 mt-1">
+            Explore gargalos do SUS, planos privados, leitos, UTI e deslocamento regional.
+          </p>
+        </div>
+
+        <!-- Catálogo de Perguntas Padrão -->
+        <div id="painel-perguntas-padrao" class="px-4 py-3 border-b border-slate-800 bg-slate-950/60 space-y-2.5 max-h-56 overflow-y-auto">
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-emerald-400 mb-1">1. Diagnóstico da Região Selecionada</p>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="usarSugestao('Faça um diagnóstico completo desta região comparando SUS e planos privados com a média do estado.')" class="text-[11px] text-left bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-md border border-slate-700/80 transition">
+                Diagnóstico SUS vs. Privado
+              </button>
+              <button type="button" onclick="usarSugestao('Quais especialidades médicas (CID-10) mais obrigam pacientes desta região a viajarem para outras cidades?')" class="text-[11px] text-left bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-md border border-slate-700/80 transition">
+                Fuga de pacientes (CID-10)
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-sky-400 mb-1">2. Capacidade Hospitalar e Ocupação</p>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="usarSugestao('Quais os 10 municípios acima de 100 mil habitantes com maior taxa real de ocupação de leitos SUS no Brasil?')" class="text-[11px] text-left bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-md border border-slate-700/80 transition">
+                Top 10 superlotação SUS
+              </button>
+              <button type="button" onclick="usarSugestao('Quais microrregiões de SP têm alta cobertura de planos privados e menor oferta de leitos privados por beneficiário?')" class="text-[11px] text-left bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-md border border-slate-700/80 transition">
+                Gargalo rede privada em SP
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-amber-400 mb-1">3. Ouvidorias e Custos SUS</p>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="usarSugestao('Quais são as principais causas de reclamação na ANS vs. Fala.BR no estado de São Paulo em 2026?')" class="text-[11px] text-left bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-md border border-slate-700/80 transition">
+                Motivos de queixa ANS vs. SUS
+              </button>
+              <button type="button" onclick="usarSugestao('Quais municípios têm o maior gasto mensal de internação SUS (AIH) e maior taxa de invasão de polo?')" class="text-[11px] text-left bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1 rounded-md border border-slate-700/80 transition">
+                Polos com maior gasto AIH
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Histórico de Mensagens -->
+        <div id="chat-mensagens" class="flex-1 p-4 overflow-y-auto space-y-3 text-sm">
+          <div class="bg-slate-800/70 border border-slate-700/70 rounded-lg p-3 text-slate-200 text-xs leading-relaxed">
+            Olá! Estou conectado às Views Semânticas do Data Warehouse <strong>Escuta-Saúde (2026)</strong>. Escolha uma das <strong>perguntas padrão</strong> acima, mude o estado no topo ou digite sua dúvida.
+          </div>
+        </div>
+
+        <!-- Input do Chat -->
+        <form id="form-chat" class="p-3 border-t border-slate-800 flex gap-2">
+          <input
+            id="input-chat"
+            type="text"
+            placeholder="Digite sua pergunta..."
+            class="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-500"
+          />
+          <button
+            type="submit"
+            id="btn-enviar-chat"
+            class="bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition"
+          >
+            Enviar
+          </button>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    let contextoAtual = null;
+    let chartCausas = null;
+    let chartClinico = null;
+
+    const fmtNum = (v, dec = 1) =>
+      v === null || v === undefined || Number.isNaN(Number(v))
+        ? "N/D"
+        : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+
+    const fmtPct = (v, dec = 1) =>
+      v === null || v === undefined || Number.isNaN(Number(v)) ? "N/D" : `${fmtNum(v, dec)}%`;
+
+    const fmtInt = (v) =>
+      v === null || v === undefined || Number.isNaN(Number(v))
+        ? "0"
+        : Math.round(Number(v)).toLocaleString("pt-BR");
+
+    const escapeHtml = (str) =>
+      String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+    const encurtarTexto = (str, maxLen = 24) => {
+      const limpo = String(str ?? "").trim();
+      return limpo.length > maxLen ? limpo.slice(0, maxLen - 1).trim() + "…" : limpo;
+    };
+
+    const obterNomeCausa = (item, setor) => {
+      if (setor === "ANS" && item.causa_detalhada) {
+        const partes = String(item.causa_detalhada).split(">>").map(p => p.trim()).filter(Boolean);
+        return partes.length ? partes[partes.length - 1] : (item.categoria_macro || "Outros");
+      }
+      return item.causa_detalhada || item.categoria_macro || "Outros";
+    };
+
+    function configurarBotaoVoltarUF(uf) {
+      const btn = document.getElementById("btn-voltar-uf");
+      if (uf) {
+        btn.textContent = `← Ver Estado (${uf})`;
+        btn.classList.remove("hidden");
+        btn.onclick = () => carregarUF(uf);
+      } else {
+        btn.classList.add("hidden");
+      }
+    }
+
+    async function carregarUFs() {
+      const res = await fetch("/api/ufs");
+      if (!res.ok) return;
+      const ufs = await res.json();
+      const sel = document.getElementById("select-uf");
+      ufs.forEach(item => {
+        const opt = document.createElement("option");
+        opt.value = item.uf;
+        opt.textContent = `${item.uf} (${item.qtd_municipios} mun.)`;
+        sel.appendChild(opt);
+      });
+    }
+
+    async function carregarUF(uf) {
+      const res = await fetch(`/api/uf/${encodeURIComponent(uf)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const ind = data.indicadores;
+
+      document.getElementById("select-uf").value = ind.uf;
+      contextoAtual = `Estado de ${ind.uf} (Macrorregião ${ind.macrorregiao}), ${ind.qtd_municipios} municípios`;
+      document.getElementById("badge-tipo-regiao").textContent = `Estado (${ind.qtd_municipios} municípios)`;
+      document.getElementById("titulo-regiao").textContent = `Visão Consolidada — ${ind.uf}`;
+      document.getElementById("subtitulo-regiao").textContent =
+        `Macrorregião ${ind.macrorregiao} • População: ${fmtInt(ind.populacao_total)} hab. • ${fmtInt(ind.municipios_com_leito_sus)} de ${fmtInt(ind.qtd_municipios)} mun. possuem leito SUS`;
+
+      configurarBotaoVoltarUF(null);
+      document.getElementById("btn-ver-microrregiao").classList.add("hidden");
+
+      document.getElementById("kpi-cobertura").textContent = fmtPct(ind.taxa_cobertura_planos_pct, 1);
+      document.getElementById("kpi-pop-sus").textContent = `${fmtInt(ind.populacao_sus_dependente)} SUS-dep.`;
+
+      document.getElementById("kpi-leitos").textContent =
+        `${fmtNum(ind.leitos_sus_1k_sus_dep, 2)} SUS | ${fmtNum(ind.leitos_priv_1k_benef, 2)} Priv.`;
+      document.getElementById("kpi-leitos-detalhe").textContent =
+        `${fmtInt(ind.total_leitos_sus)} SUS / ${fmtInt(ind.total_leitos_privados)} Privados`;
+
+      document.getElementById("kpi-ocupacao").textContent = fmtPct(ind.taxa_ocupacao_sus_pct, 1);
+      document.getElementById("kpi-invasao").textContent =
+        `Internações/mês: ${fmtInt(ind.internacoes_sih_mes)} • Ocios.: ${fmtPct(ind.pct_ociosidade_equip, 1)}`;
+
+      document.getElementById("kpi-queixas").textContent =
+        `${fmtNum(ind.recl_pub_mensal_100k, 1)} SUS | ${fmtNum(ind.recl_priv_mensal_100k, 1)} ANS`;
+      document.getElementById("kpi-criticidade").textContent =
+        `Média mensal: ${fmtNum(ind.recl_pub_mensal, 1)} SUS / ${fmtNum(ind.recl_priv_mensal, 1)} ANS`;
+
+      renderizarGraficos(data.causas_sus, data.causas_ans, data.perfil_clinico);
+      renderizarTabelaMicrorregioesUF(data.microrregioes);
+    }
+
+    async function carregarMunicipio(codIbge6) {
+      const res = await fetch(`/api/municipio/${encodeURIComponent(codIbge6)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const ind = data.indicadores;
+
+      contextoAtual = `Município de ${ind.municipio} (${ind.uf}), Microrregião ${ind.microrregiao}, código IBGE ${ind.cod_ibge_6}`;
+      document.getElementById("badge-tipo-regiao").textContent = "Município";
+      document.getElementById("titulo-regiao").textContent = `${ind.municipio} — ${ind.uf}`;
+      document.getElementById("subtitulo-regiao").textContent =
+        `Microrregião: ${ind.microrregiao} • População IBGE: ${fmtInt(ind.populacao_ibge)} hab.`;
+
+      configurarBotaoVoltarUF(ind.uf);
+      const btnMicro = document.getElementById("btn-ver-microrregiao");
+      if (ind.cod_microrregiao) {
+        btnMicro.classList.remove("hidden");
+        btnMicro.onclick = () => carregarMicrorregiao(ind.cod_microrregiao);
+      } else {
+        btnMicro.classList.add("hidden");
+      }
+
+      document.getElementById("kpi-cobertura").textContent = fmtPct(ind.taxa_cobertura_planos_pct, 1);
+      document.getElementById("kpi-pop-sus").textContent = `${fmtInt(ind.populacao_sus_dependente)} SUS-dep.`;
+
+      const benef = Number(ind.beneficiarios_planos_saude || 0);
+      const leitosPrivTxt = benef >= 5000 ? `${fmtNum(ind.leitos_privados_por_1k_benef, 2)} Priv.` : "Priv. (base <5k)";
+      document.getElementById("kpi-leitos").textContent = `${fmtNum(ind.leitos_sus_por_1k_sus_dep, 2)} SUS | ${leitosPrivTxt}`;
+      document.getElementById("kpi-leitos-detalhe").textContent =
+        `${fmtInt(ind.total_leitos_sus)} SUS / ${fmtInt(ind.total_leitos_privados)} Priv. (${fmtInt(benef)} benef.)`;
+
+      const semLeitoSus = !ind.total_leitos_sus || Number(ind.total_leitos_sus) <= 0;
+      document.getElementById("kpi-ocupacao").textContent = fmtPct(ind.taxa_ocupacao_real_sus_pct, 1);
+      document.getElementById("kpi-invasao").textContent = semLeitoSus
+        ? `Sem leitos SUS próprios • Ocios.: ${fmtPct(ind.pct_ociosidade_equip, 1)}`
+        : `Invasão polo: ${fmtPct(ind.pct_invasao_polo, 1)} • Ocios.: ${fmtPct(ind.pct_ociosidade_equip, 1)}`;
+
+      const queixasAnsTxt = benef >= 15000 ? `${fmtNum(ind.recl_priv_mensal_100k_benef, 1)} ANS` : "ANS (base <15k)";
+      document.getElementById("kpi-queixas").textContent = `${fmtNum(ind.recl_pub_mensal_100k_sus_dep, 1)} SUS | ${queixasAnsTxt}`;
+      document.getElementById("kpi-criticidade").textContent =
+        `Índice Criticidade SUS: ${fmtNum(ind.indice_criticidade_sus, 1)}/100`;
+
+      renderizarGraficos(data.causas_sus, data.causas_ans, data.perfil_clinico);
+      renderizarTabelaHospitais(data.principais_unidades);
+    }
+
+    async function carregarMicrorregiao(codMicro) {
+      const res = await fetch(`/api/microrregiao/${encodeURIComponent(codMicro)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const ind = data.indicadores;
+
+      contextoAtual = `Microrregião de ${ind.microrregiao} (${ind.uf}), código ${ind.cod_microrregiao}`;
+      document.getElementById("badge-tipo-regiao").textContent = `Microrregião (${ind.qtd_municipios} municípios)`;
+      document.getElementById("titulo-regiao").textContent = `Microrregião de ${ind.microrregiao} — ${ind.uf}`;
+      document.getElementById("subtitulo-regiao").textContent =
+        `Macrorregião ${ind.macrorregiao} • População Total: ${fmtInt(ind.populacao_total)} hab.`;
+
+      configurarBotaoVoltarUF(ind.uf);
+      document.getElementById("btn-ver-microrregiao").classList.add("hidden");
+
+      document.getElementById("kpi-cobertura").textContent = fmtPct(ind.taxa_cobertura_planos_micro_pct, 1);
+      document.getElementById("kpi-pop-sus").textContent = `${fmtInt(ind.populacao_sus_dependente)} SUS-dep.`;
+
+      const benef = Number(ind.beneficiarios_planos || 0);
+      const leitosPrivTxt = benef >= 5000 ? `${fmtNum(ind.leitos_priv_1k_benef_micro, 2)} Priv.` : "Priv. (base <5k)";
+      document.getElementById("kpi-leitos").textContent = `${fmtNum(ind.leitos_sus_1k_sus_dep_micro, 2)} SUS | ${leitosPrivTxt}`;
+      document.getElementById("kpi-leitos-detalhe").textContent =
+        `${fmtInt(ind.total_leitos_sus)} SUS / ${fmtInt(ind.total_leitos_privados)} Privados`;
+
+      document.getElementById("kpi-ocupacao").textContent = fmtPct(ind.taxa_ocupacao_sus_micro_pct, 1);
+      document.getElementById("kpi-invasao").textContent = `Internações SUS/mês: ${fmtInt(ind.internacoes_sih_mes)}`;
+
+      const queixasAnsTxt =
+        ind.recl_priv_mensal_100k_ajustada !== null && ind.recl_priv_mensal_100k_ajustada !== undefined
+          ? `${fmtNum(ind.recl_priv_mensal_100k_ajustada, 1)} ANS`
+          : "ANS (base <15k)";
+      document.getElementById("kpi-queixas").textContent = `${fmtNum(ind.recl_pub_mensal_100k_micro, 1)} SUS | ${queixasAnsTxt}`;
+      document.getElementById("kpi-criticidade").textContent =
+        `Média mensal: ${fmtNum(ind.recl_pub_mensal, 1)} SUS / ${fmtNum(ind.recl_priv_mensal, 1)} ANS`;
+
+      renderizarGraficos(data.causas_sus, data.causas_ans, data.perfil_clinico);
+      renderizarTabelaMunicipiosMicro(data.municipios);
+    }
+
+    function renderizarGraficos(causasSus, causasAns, perfilClinico) {
+      // Gráfico 1: Causas SUS vs. ANS
+      const canvasCausas = document.getElementById("chart-causas");
+      const vazioCausas = document.getElementById("vazio-causas");
+      if (chartCausas) {
+        chartCausas.destroy();
+        chartCausas = null;
+      }
+
+      const topSus = (causasSus || []).slice(0, 4).map(c => {
+        const nome = obterNomeCausa(c, "SUS");
+        const full = `SUS: ${nome}`;
+        return { label: encurtarTexto(`SUS: ${nome}`, 23), full, val: Number(c.media_mensal_2026 || 0), cor: "#10b981" };
+      });
+      const topAns = (causasAns || []).slice(0, 4).map(c => {
+        const nome = obterNomeCausa(c, "ANS");
+        const full = `ANS: ${nome}`;
+        return { label: encurtarTexto(`ANS: ${nome}`, 23), full, val: Number(c.media_mensal_2026 || 0), cor: "#38bdf8" };
+      });
+      const combinado = [...topSus, ...topAns].filter(i => i.val > 0).sort((a, b) => b.val - a.val).slice(0, 6);
+
+      if (!combinado.length) {
+        canvasCausas.classList.add("hidden");
+        vazioCausas.classList.remove("hidden");
+      } else {
+        canvasCausas.classList.remove("hidden");
+        vazioCausas.classList.add("hidden");
+        chartCausas = new Chart(canvasCausas, {
+          type: "bar",
+          data: {
+            labels: combinado.map(i => i.label),
+            datasets: [{
+              label: "Reclamações/mês (2026)",
+              data: combinado.map(i => i.val),
+              backgroundColor: combinado.map(i => i.cor),
+              borderRadius: 4
+            }]
+          },
+          options: {
+            indexAxis: "y",
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { left: 4, right: 8 } },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  title: (items) => items.length ? combinado[items[0].dataIndex].full : "",
+                  label: (ctx) => ` ${fmtNum(ctx.parsed.x, 2)} reclamações/mês`
+                }
+              }
+            },
+            scales: {
+              x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1e293b" } },
+              y: { ticks: { autoSkip: false, color: "#cbd5e1", font: { size: 10 } }, grid: { display: false } }
+            }
+          }
+        });
+      }
+
+      // Gráfico 2: Perfil Clínico CID-10
+      const canvasClinico = document.getElementById("chart-clinico");
+      const vazioClinico = document.getElementById("vazio-clinico");
+      if (chartClinico) {
+        chartClinico.destroy();
+        chartClinico = null;
+      }
+
+      const topCid = (perfilClinico || []).slice(0, 6).map(c => {
+        const full = String(c.capitulo_cid10 || "");
+        const nomeLimpo = full.includes("-") ? full.split("-").slice(1).join("-").trim() : full;
+        return { label: encurtarTexto(nomeLimpo, 23), full, val: Number(c.internacoes_mensais_cid || 0) };
+      }).filter(i => i.val > 0);
+
+      if (!topCid.length) {
+        canvasClinico.classList.add("hidden");
+        vazioClinico.classList.remove("hidden");
+      } else {
+        canvasClinico.classList.remove("hidden");
+        vazioClinico.classList.add("hidden");
+        chartClinico = new Chart(canvasClinico, {
+          type: "bar",
+          data: {
+            labels: topCid.map(i => i.label),
+            datasets: [{
+              label: "Internações/mês",
+              data: topCid.map(i => i.val),
+              backgroundColor: "#f59e0b",
+              borderRadius: 4
+            }]
+          },
+          options: {
+            indexAxis: "y",
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: { padding: { left: 4, right: 8 } },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  title: (items) => items.length ? topCid[items[0].dataIndex].full : "",
+                  label: (ctx) => ` ${fmtNum(ctx.parsed.x, 1)} internações/mês`
+                }
+              }
+            },
+            scales: {
+              x: { ticks: { color: "#94a3b8", font: { size: 10 } }, grid: { color: "#1e293b" } },
+              y: { ticks: { autoSkip: false, color: "#cbd5e1", font: { size: 10 } }, grid: { display: false } }
+            }
+          }
+        });
+      }
+    }
+
+    function renderizarTabelaHospitais(unidades) {
+      document.getElementById("titulo-tabela").textContent = "Principais Estabelecimentos com Leitos / Internações";
+      document.getElementById("thead-tabela").innerHTML = `
+        <tr>
+          <th class="py-2 pr-3">Estabelecimento (CNES)</th>
+          <th class="py-2 px-2 text-right">Leitos SUS</th>
+          <th class="py-2 px-2 text-right">Leitos Priv.</th>
+          <th class="py-2 px-2 text-right">Internações/mês</th>
+          <th class="py-2 px-2 text-right">Ocupação SUS</th>
+          <th class="py-2 pl-2 text-right">Pac. Externos</th>
+        </tr>`;
+
+      const tbody = document.getElementById("tbody-tabela");
+      if (!unidades || !unidades.length) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="6" class="py-5 text-center text-slate-500">
+              Nenhum estabelecimento com leitos ou internações SIH registrado neste município. Use <strong>Ver Microrregião</strong> ou <strong>Ver Estado</strong> acima.
+            </td>
+          </tr>`;
+        return;
+      }
+
+      tbody.innerHTML = unidades.map(u => `
+        <tr class="hover:bg-slate-800/40">
+          <td class="py-2 pr-3 font-medium text-slate-200">${escapeHtml(u.no_fantasia || u.co_cnes)}</td>
+          <td class="py-2 px-2 text-right">${fmtInt(u.leitos_sus)}</td>
+          <td class="py-2 px-2 text-right">${fmtInt(u.leitos_privados)}</td>
+          <td class="py-2 px-2 text-right">${fmtNum(u.internacoes_sih, 0)}</td>
+          <td class="py-2 px-2 text-right text-amber-400">${u.taxa_ocupacao_leitos_sus_pct !== null && u.taxa_ocupacao_leitos_sus_pct !== undefined ? fmtPct(u.taxa_ocupacao_leitos_sus_pct, 1) : "—"}</td>
+          <td class="py-2 pl-2 text-right">${u.pct_invasao_polo !== null && u.pct_invasao_polo !== undefined ? fmtPct(u.pct_invasao_polo, 1) : "—"}</td>
+        </tr>`).join("");
+    }
+
+    function renderizarTabelaMunicipiosMicro(municipios) {
+      document.getElementById("titulo-tabela").textContent = "Municípios Integrantes da Microrregião (clique para detalhar)";
+      document.getElementById("thead-tabela").innerHTML = `
+        <tr>
+          <th class="py-2 pr-3">Município</th>
+          <th class="py-2 px-2 text-right">População</th>
+          <th class="py-2 px-2 text-right">Cob. Planos</th>
+          <th class="py-2 px-2 text-right">Leitos SUS/1k</th>
+          <th class="py-2 px-2 text-right">Ocupação SUS</th>
+          <th class="py-2 pl-2 text-right">Criticidade</th>
+        </tr>`;
+
+      const tbody = document.getElementById("tbody-tabela");
+      tbody.innerHTML = (municipios || []).map(m => `
+        <tr class="hover:bg-slate-800/40 cursor-pointer" data-ibge="${escapeHtml(m.cod_ibge_6)}">
+          <td class="py-2 pr-3 font-medium text-sky-400 underline">${escapeHtml(m.municipio)}</td>
+          <td class="py-2 px-2 text-right">${fmtInt(m.populacao_ibge)}</td>
+          <td class="py-2 px-2 text-right">${fmtPct(m.taxa_cobertura_planos_pct, 1)}</td>
+          <td class="py-2 px-2 text-right">${fmtNum(m.leitos_sus_por_1k_sus_dep, 2)}</td>
+          <td class="py-2 px-2 text-right text-amber-400">${fmtPct(m.taxa_ocupacao_real_sus_pct, 1)}</td>
+          <td class="py-2 pl-2 text-right">${fmtNum(m.indice_criticidade_sus, 1)}</td>
+        </tr>`).join("");
+
+      tbody.querySelectorAll("tr[data-ibge]").forEach(row => {
+        row.addEventListener("click", () => carregarMunicipio(row.dataset.ibge));
+      });
+    }
+
+    function renderizarTabelaMicrorregioesUF(micros) {
+      document.getElementById("titulo-tabela").textContent = "Microrregiões do Estado (clique para detalhar)";
+      document.getElementById("thead-tabela").innerHTML = `
+        <tr>
+          <th class="py-2 pr-3">Microrregião</th>
+          <th class="py-2 px-2 text-right">Mun.</th>
+          <th class="py-2 px-2 text-right">População</th>
+          <th class="py-2 px-2 text-right">Cob. Planos</th>
+          <th class="py-2 px-2 text-right">Leitos SUS/1k</th>
+          <th class="py-2 pl-2 text-right">Ocupação SUS</th>
+        </tr>`;
+
+      const tbody = document.getElementById("tbody-tabela");
+      tbody.innerHTML = (micros || []).map(r => `
+        <tr class="hover:bg-slate-800/40 cursor-pointer" data-micro="${escapeHtml(r.cod_microrregiao)}">
+          <td class="py-2 pr-3 font-medium text-sky-400 underline">${escapeHtml(r.microrregiao)}</td>
+          <td class="py-2 px-2 text-right">${fmtInt(r.qtd_municipios)}</td>
+          <td class="py-2 px-2 text-right">${fmtInt(r.populacao_total)}</td>
+          <td class="py-2 px-2 text-right">${fmtPct(r.taxa_cobertura_planos_micro_pct, 1)}</td>
+          <td class="py-2 px-2 text-right">${fmtNum(r.leitos_sus_1k_sus_dep_micro, 2)}</td>
+          <td class="py-2 pl-2 text-right text-amber-400">${fmtPct(r.taxa_ocupacao_sus_micro_pct, 1)}</td>
+        </tr>`).join("");
+
+      tbody.querySelectorAll("tr[data-micro]").forEach(row => {
+        row.addEventListener("click", () => carregarMicrorregiao(row.dataset.micro));
+      });
+    }
+
+    // Trocar UF no seletor abre o Estado consolidado
+    document.getElementById("select-uf").addEventListener("change", (e) => {
+      const uf = e.target.value;
+      inputBusca.value = "";
+      dropdownBusca.classList.add("hidden");
+      if (uf) carregarUF(uf);
+    });
+
+    // Autocomplete de busca regional
+    let timerBusca = null;
+    const inputBusca = document.getElementById("input-busca");
+    const dropdownBusca = document.getElementById("dropdown-busca");
+
+    inputBusca.addEventListener("input", () => {
+      clearTimeout(timerBusca);
+      const q = inputBusca.value.trim();
+      if (q.length < 2) {
+        dropdownBusca.classList.add("hidden");
+        return;
+      }
+      timerBusca = setTimeout(async () => {
+        const uf = document.getElementById("select-uf").value;
+        const url = `/api/busca?q=${encodeURIComponent(q)}${uf ? `&uf=${encodeURIComponent(uf)}` : ""}`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+
+        const itens = [
+          ...(data.microrregioes || []).map(r => ({ ...r, badge: "Microrregião" })),
+          ...(data.municipios || []).map(r => ({ ...r, badge: "Município" }))
+        ];
+
+        if (!itens.length) {
+          dropdownBusca.innerHTML = `<div class="p-3 text-xs text-slate-400">Nenhum resultado encontrado.</div>`;
+        } else {
+          dropdownBusca.innerHTML = itens.map(item => `
+            <button
+              type="button"
+              data-tipo="${escapeHtml(item.tipo)}"
+              data-codigo="${escapeHtml(item.codigo)}"
+              data-nome="${escapeHtml(item.nome)}"
+              class="w-full text-left px-3.5 py-2.5 hover:bg-slate-800 border-b border-slate-800/60 flex items-center justify-between gap-2"
+            >
+              <div>
+                <p class="text-xs font-semibold text-white">${escapeHtml(item.nome)} — ${escapeHtml(item.uf)}</p>
+                <p class="text-[11px] text-slate-400">Pop: ${fmtInt(item.populacao)}</p>
+              </div>
+              <span class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-sky-400 border border-slate-700">${item.badge}</span>
+            </button>`).join("");
+
+          dropdownBusca.querySelectorAll("button[data-tipo]").forEach(btn => {
+            btn.addEventListener("click", () => {
+              inputBusca.value = btn.dataset.nome;
+              dropdownBusca.classList.add("hidden");
+              if (btn.dataset.tipo === "microrregiao") {
+                carregarMicrorregiao(btn.dataset.codigo);
+              } else {
+                carregarMunicipio(btn.dataset.codigo);
+              }
+            });
+          });
+        }
+        dropdownBusca.classList.remove("hidden");
+      }, 250);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!inputBusca.contains(e.target) && !dropdownBusca.contains(e.target)) {
+        dropdownBusca.classList.add("hidden");
+      }
+    });
+
+    // Chat do Agente IA
+    function alternarPainelPerguntas() {
+      document.getElementById("painel-perguntas-padrao").classList.toggle("hidden");
+    }
+
+    function usarSugestao(texto) {
+      document.getElementById("input-chat").value = texto;
+      document.getElementById("form-chat").dispatchEvent(new Event("submit"));
+    }
+
+    function formatarRespostaAgente(textoBruto) {
+      const semLatex = String(textoBruto ?? "")
+        .replace(/\\mathbf\{([^}]+)\}/g, "**$1**")
+        .replace(/\\text\{([^}]+)\}/g, "$1")
+        .replace(/\\%/g, "%")
+        .replace(/(?<!R)\$([^$\n]+)\$/g, "$1");
+
+      if (window.marked) {
+        const html = marked.parse(semLatex);
+        return window.DOMPurify ? DOMPurify.sanitize(html) : html;
+      }
+      return escapeHtml(semLatex)
+        .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\n/g, "<br>");
+    }
+
+    function adicionarMensagem(autor, htmlConteudo, auditoria = []) {
+      const box = document.getElementById("chat-mensagens");
+      const isUser = autor === "user";
+      const auditHtml = auditoria && auditoria.length
+        ? `<details class="mt-2.5 pt-2 border-t border-slate-700/70 text-[11px] text-slate-400">
+             <summary class="cursor-pointer text-sky-400">Auditoria (${auditoria.length} consulta(s) executada(s))</summary>
+             <pre class="mt-1 whitespace-pre-wrap text-[10px] bg-slate-950 p-2 rounded overflow-x-auto">${escapeHtml(JSON.stringify(auditoria, null, 2))}</pre>
+           </details>`
+        : "";
+
+      const div = document.createElement("div");
+      div.className = isUser
+        ? "bg-sky-600/20 border border-sky-500/30 rounded-lg p-3 text-slate-100 text-xs ml-6"
+        : "bg-slate-800/80 border border-slate-700/80 rounded-lg p-3 text-slate-200 text-xs leading-relaxed mr-2 space-y-2 [&_h3]:font-bold [&_h3]:text-sky-300 [&_h3]:mt-2 [&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4 [&_strong]:text-white";
+      div.innerHTML = `${htmlConteudo}${auditHtml}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    document.getElementById("form-chat").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const input = document.getElementById("input-chat");
+      const btn = document.getElementById("btn-enviar-chat");
+      const pergunta = input.value.trim();
+      if (!pergunta) return;
+
+      adicionarMensagem("user", escapeHtml(pergunta));
+      input.value = "";
+      btn.disabled = true;
+      btn.textContent = "...";
+
+      try {
+        const res = await fetch("/api/agent/perguntar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pergunta, contexto_regiao: contextoAtual })
+        });
+        const rawText = await res.text();
+        let data = {};
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = { detail: `Erro HTTP ${res.status}: ${rawText.slice(0, 180)}` };
+        }
+
+        if (!res.ok) {
+          adicionarMensagem("agent", `<span class="text-rose-400">${escapeHtml(data.detail || "Erro ao consultar agente.")}</span>`);
+        } else {
+          adicionarMensagem("agent", formatarRespostaAgente(data.resposta), data.auditoria);
+        }
+      } catch (err) {
+        adicionarMensagem("agent", `<span class="text-rose-400">Servidor inacessível (${escapeHtml(err.message)}).</span>`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Enviar";
+      }
+    });
+
+    // Inicialização (carrega Sorocaba - SP como vista inicial)
+    carregarUFs();
+    carregarMunicipio("355220");
+  </script>
+</body>
+</html>

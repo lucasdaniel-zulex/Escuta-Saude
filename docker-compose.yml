@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: escuta_saude_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: escuta_saude
+      POSTGRES_USER: admin_escuta
+      POSTGRES_PASSWORD: escuta_dev_password_2026
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_gold_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin_escuta -d escuta_saude"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_gold_data:
