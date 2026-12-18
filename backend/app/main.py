@@ -17,8 +17,8 @@ FRONTEND_INDEX = BASE_DIR / "frontend" / "index.html"
 
 app = FastAPI(
     title="Escuta-Saúde API",
-    description="API analítica sobre as Views Semânticas da camada Gold (SUS vs. Saúde Suplementar — 2026).",
-    version="1.1.0",
+    description="API analítica sobre a Camada Semântica Única (schema semantic — SUS vs. ANS 2026).",
+    version="1.2.0",
 )
 
 allowed_origins = os.getenv("CORS_ORIGINS", "*").split(",")
@@ -30,13 +30,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Filtro adicional de ruído administrativo residual no Fala.BR
-FILTRO_RUIDO_FALABR = """
-    AND c.causa_detalhada NOT ILIKE '%TRANSPORTE PASSAGEIROS%'
-    AND c.causa_detalhada NOT ILIKE '%TRANSPORTE DE CARGA%'
-"""
-
-# Rate limiting simples em memória por IP (máx. 15 perguntas/minuto para o agente)
 _RATE_WINDOW_SEC = 60
 _RATE_MAX_REQ = 15
 _ip_requests: dict[str, list[float]] = defaultdict(list)
@@ -70,7 +63,7 @@ ORDENACAO_MICRORREGIOES = {
 ORDENACAO_MUNICIPIOS = {
     "criticidade_sus": "indice_criticidade_sus DESC NULLS LAST",
     "recl_pub_100k": "recl_pub_mensal_100k_sus_dep DESC NULLS LAST",
-    "recl_priv_100k": "recl_priv_mensal_100k_benef DESC NULLS LAST",
+    "recl_priv_100k": "recl_priv_mensal_100k_ajustada DESC NULLS LAST",
     "ocupacao_sus": "taxa_ocupacao_real_sus_pct DESC NULLS LAST",
     "cobertura_planos": "taxa_cobertura_planos_pct DESC NULLS LAST",
     "ociosidade_equip": "pct_ociosidade_equip DESC NULLS LAST",
@@ -89,9 +82,9 @@ def health_check():
     res = fetch_one(
         """
         SELECT
-            (SELECT COUNT(*) FROM vw_painel_municipal) AS municipios,
-            (SELECT COUNT(*) FROM vw_painel_microrregional) AS microrregioes,
-            (SELECT COUNT(*) FROM dim_estabelecimento) AS estabelecimentos,
+            (SELECT COUNT(*) FROM semantic.vw_painel_municipal) AS municipios,
+            (SELECT COUNT(*) FROM semantic.vw_painel_microrregional) AS microrregioes,
+            (SELECT COUNT(*) FROM semantic.vw_estabelecimentos) AS estabelecimentos,
             current_user AS db_role
         """
     )
@@ -105,17 +98,12 @@ def listar_ufs():
         SELECT
             uf,
             macrorregiao,
-            COUNT(*) AS qtd_municipios,
-            SUM(populacao_ibge) AS populacao_total,
-            SUM(populacao_sus_dependente) AS populacao_sus_dep,
-            SUM(beneficiarios_planos_saude) AS beneficiarios_planos,
-            ROUND(
-                (SUM(beneficiarios_planos_saude)::numeric * 100.0)
-                / NULLIF(SUM(populacao_ibge)::numeric, 0),
-                2
-            ) AS taxa_cobertura_planos_pct
-        FROM vw_painel_municipal
-        GROUP BY uf, macrorregiao
+            qtd_municipios,
+            populacao_total,
+            populacao_sus_dependente AS populacao_sus_dep,
+            beneficiarios_planos,
+            taxa_cobertura_planos_pct
+        FROM semantic.vw_painel_uf
         ORDER BY uf
         """
     )
@@ -125,59 +113,7 @@ def listar_ufs():
 def detalhe_uf(uf: str):
     sigla = uf.strip().upper()
     indicadores = fetch_one(
-        """
-        SELECT
-            uf_clean AS uf,
-            macrorregiao,
-            COUNT(*) AS qtd_municipios,
-            COUNT(*) FILTER (WHERE total_leitos_sus > 0) AS municipios_com_leito_sus,
-            SUM(populacao_ibge) AS populacao_total,
-            SUM(populacao_sus_dependente) AS populacao_sus_dependente,
-            SUM(beneficiarios_planos_saude) AS beneficiarios_planos,
-            ROUND(
-                (SUM(beneficiarios_planos_saude)::numeric * 100.0)
-                / NULLIF(SUM(populacao_ibge)::numeric, 0),
-                1
-            ) AS taxa_cobertura_planos_pct,
-            SUM(total_leitos_sus) AS total_leitos_sus,
-            SUM(total_leitos_privados) AS total_leitos_privados,
-            ROUND(
-                (SUM(total_leitos_sus)::numeric * 1000.0)
-                / NULLIF(SUM(populacao_sus_dependente)::numeric, 0),
-                2
-            ) AS leitos_sus_1k_sus_dep,
-            ROUND(
-                (SUM(total_leitos_privados)::numeric * 1000.0)
-                / NULLIF(SUM(beneficiarios_planos_saude)::numeric, 0),
-                2
-            ) AS leitos_priv_1k_benef,
-            ROUND(SUM(internacoes_sih_mes)::numeric, 0) AS internacoes_sih_mes,
-            ROUND(
-                (SUM(dias_permanencia_mes)::numeric * 100.0)
-                / NULLIF(SUM(total_leitos_sus)::numeric * 30.0, 0),
-                1
-            ) AS taxa_ocupacao_sus_pct,
-            ROUND(
-                (SUM(total_equip_ociosos)::numeric * 100.0)
-                / NULLIF(SUM(total_equip_existentes)::numeric, 0),
-                1
-            ) AS pct_ociosidade_equip,
-            ROUND(SUM(recl_pub_mensal_2026)::numeric, 1) AS recl_pub_mensal,
-            ROUND(
-                (SUM(recl_pub_mensal_2026)::numeric * 100000.0)
-                / NULLIF(SUM(populacao_sus_dependente)::numeric, 0),
-                1
-            ) AS recl_pub_mensal_100k,
-            ROUND(SUM(recl_priv_mensal_2026)::numeric, 1) AS recl_priv_mensal,
-            ROUND(
-                (SUM(recl_priv_mensal_2026)::numeric * 100000.0)
-                / NULLIF(SUM(beneficiarios_planos_saude)::numeric, 0),
-                1
-            ) AS recl_priv_mensal_100k
-        FROM fato_saude_municipal
-        WHERE uf_clean = :uf
-        GROUP BY uf_clean, macrorregiao
-        """,
+        "SELECT * FROM semantic.vw_painel_uf WHERE uf = :uf",
         {"uf": sigla},
     )
     if not indicadores:
@@ -195,7 +131,7 @@ def detalhe_uf(uf: str):
             taxa_ocupacao_sus_micro_pct,
             recl_pub_mensal_100k_micro,
             recl_priv_mensal_100k_ajustada
-        FROM vw_painel_microrregional
+        FROM semantic.vw_painel_microrregional
         WHERE uf = :uf
         ORDER BY populacao_total DESC
         LIMIT 70
@@ -204,16 +140,13 @@ def detalhe_uf(uf: str):
     )
 
     causas_sus = fetch_all(
-        f"""
+        """
         SELECT
-            c.causa_detalhada,
-            ROUND(SUM(c.media_mensal_2026)::numeric, 2) AS media_mensal_2026
-        FROM fato_causas_reclamacao c
-        JOIN dim_municipio m ON m.cod_ibge_6 = c.cod_ibge_6
-        WHERE m.uf_clean = :uf
-          AND c.setor = 'PUBLICO_SUS'
-          {FILTRO_RUIDO_FALABR}
-        GROUP BY c.causa_detalhada
+            causa_detalhada,
+            ROUND(SUM(media_mensal_2026)::numeric, 2) AS media_mensal_2026
+        FROM semantic.vw_causas_por_regiao
+        WHERE uf = :uf AND setor = 'PUBLICO_SUS'
+        GROUP BY causa_detalhada
         ORDER BY media_mensal_2026 DESC
         LIMIT 8
         """,
@@ -223,12 +156,11 @@ def detalhe_uf(uf: str):
     causas_ans = fetch_all(
         """
         SELECT
-            c.categoria_macro,
-            ROUND(SUM(c.media_mensal_2026)::numeric, 2) AS media_mensal_2026
-        FROM fato_causas_reclamacao c
-        JOIN dim_municipio m ON m.cod_ibge_6 = c.cod_ibge_6
-        WHERE m.uf_clean = :uf AND c.setor = 'PRIVADO_ANS'
-        GROUP BY c.categoria_macro
+            categoria_macro,
+            ROUND(SUM(media_mensal_2026)::numeric, 2) AS media_mensal_2026
+        FROM semantic.vw_causas_por_regiao
+        WHERE uf = :uf AND setor = 'PRIVADO_ANS'
+        GROUP BY categoria_macro
         ORDER BY media_mensal_2026 DESC
         LIMIT 8
         """,
@@ -238,12 +170,11 @@ def detalhe_uf(uf: str):
     perfil_clinico = fetch_all(
         """
         SELECT
-            p.capitulo_cid10,
-            ROUND(SUM(p.internacoes_mensais_cid)::numeric, 1) AS internacoes_mensais_cid
-        FROM fato_perfil_clinico_municipal p
-        JOIN dim_municipio m ON m.cod_ibge_6 = p.cod_ibge_6
-        WHERE m.uf_clean = :uf
-        GROUP BY p.capitulo_cid10
+            capitulo_cid10,
+            ROUND(SUM(internacoes_mensais_cid)::numeric, 1) AS internacoes_mensais_cid
+        FROM semantic.vw_perfil_clinico_regional
+        WHERE uf = :uf
+        GROUP BY capitulo_cid10
         ORDER BY internacoes_mensais_cid DESC
         LIMIT 8
         """,
@@ -272,15 +203,15 @@ def buscar_regioes(
         """
         SELECT
             'municipio' AS tipo,
-            v.cod_ibge_6 AS codigo,
-            v.municipio AS nome,
-            v.uf,
-            v.microrregiao,
-            v.populacao_ibge AS populacao
-        FROM vw_painel_municipal v
-        WHERE public.unaccent(LOWER(v.municipio)) LIKE public.unaccent(LOWER(:termo))
-          AND (:uf IS NULL OR v.uf = :uf)
-        ORDER BY v.populacao_ibge DESC
+            cod_ibge_6 AS codigo,
+            municipio AS nome,
+            uf,
+            microrregiao,
+            populacao_ibge AS populacao
+        FROM semantic.vw_painel_municipal
+        WHERE public.unaccent(LOWER(municipio)) LIKE public.unaccent(LOWER(:termo))
+          AND (:uf IS NULL OR uf = :uf)
+        ORDER BY populacao_ibge DESC
         LIMIT :limit
         """,
         {"termo": termo, "uf": uf_param, "limit": limit},
@@ -295,7 +226,7 @@ def buscar_regioes(
             uf,
             microrregiao,
             populacao_total AS populacao
-        FROM vw_painel_microrregional
+        FROM semantic.vw_painel_microrregional
         WHERE public.unaccent(LOWER(microrregiao)) LIKE public.unaccent(LOWER(:termo))
           AND (:uf IS NULL OR uf = :uf)
         ORDER BY populacao_total DESC
@@ -311,25 +242,18 @@ def buscar_regioes(
 def detalhe_municipio(cod_ibge_6: str):
     cod = cod_ibge_6.strip()
     indicadores = fetch_one(
-        """
-        SELECT v.*, m.cod_microrregiao
-        FROM vw_painel_municipal v
-        JOIN dim_municipio m ON m.cod_ibge_6 = v.cod_ibge_6
-        WHERE v.cod_ibge_6 = :cod
-        """,
+        "SELECT * FROM semantic.vw_painel_municipal WHERE cod_ibge_6 = :cod",
         {"cod": cod},
     )
     if not indicadores:
         raise HTTPException(status_code=404, detail="Município não encontrado.")
 
     causas_sus = fetch_all(
-        f"""
-        SELECT c.categoria_macro, c.causa_detalhada, c.qtd_reclamacoes_2026, c.media_mensal_2026
-        FROM vw_causas_por_regiao c
-        WHERE c.cod_ibge_6 = :cod
-          AND c.setor = 'PUBLICO_SUS'
-          {FILTRO_RUIDO_FALABR}
-        ORDER BY c.qtd_reclamacoes_2026 DESC
+        """
+        SELECT categoria_macro, causa_detalhada, qtd_reclamacoes_2026, media_mensal_2026
+        FROM semantic.vw_causas_por_regiao
+        WHERE cod_ibge_6 = :cod AND setor = 'PUBLICO_SUS'
+        ORDER BY qtd_reclamacoes_2026 DESC
         LIMIT 8
         """,
         {"cod": cod},
@@ -338,7 +262,7 @@ def detalhe_municipio(cod_ibge_6: str):
     causas_ans = fetch_all(
         """
         SELECT categoria_macro, causa_detalhada, qtd_reclamacoes_2026, media_mensal_2026
-        FROM vw_causas_por_regiao
+        FROM semantic.vw_causas_por_regiao
         WHERE cod_ibge_6 = :cod AND setor = 'PRIVADO_ANS'
         ORDER BY qtd_reclamacoes_2026 DESC
         LIMIT 8
@@ -355,7 +279,7 @@ def detalhe_municipio(cod_ibge_6: str):
             valor_mensal_aih_cid,
             pct_invasao_polo_cid,
             taxa_mortalidade_cid_pct
-        FROM vw_perfil_clinico_regional
+        FROM semantic.vw_perfil_clinico_regional
         WHERE cod_ibge_6 = :cod
         ORDER BY internacoes_mensais_cid DESC
         LIMIT 10
@@ -378,7 +302,7 @@ def detalhe_municipio(cod_ibge_6: str):
             internacoes_sih,
             taxa_ocupacao_leitos_sus_pct,
             pct_invasao_polo
-        FROM dim_estabelecimento
+        FROM semantic.vw_estabelecimentos
         WHERE cod_ibge_6 = :cod
           AND (leitos_sus > 0 OR leitos_privados > 0 OR internacoes_sih > 0)
         ORDER BY COALESCE(internacoes_sih, 0) DESC, (COALESCE(leitos_sus, 0) + COALESCE(leitos_privados, 0)) DESC
@@ -400,11 +324,7 @@ def detalhe_municipio(cod_ibge_6: str):
 def detalhe_microrregiao(cod_microrregiao: str):
     cod = cod_microrregiao.strip()
     indicadores = fetch_one(
-        """
-        SELECT *
-        FROM vw_painel_microrregional
-        WHERE cod_microrregiao = :cod
-        """,
+        "SELECT * FROM semantic.vw_painel_microrregional WHERE cod_microrregiao = :cod",
         {"cod": cod},
     )
     if not indicadores:
@@ -413,36 +333,32 @@ def detalhe_microrregiao(cod_microrregiao: str):
     municipios = fetch_all(
         """
         SELECT
-            v.cod_ibge_6,
-            v.municipio,
-            v.populacao_ibge,
-            v.taxa_cobertura_planos_pct,
-            v.leitos_sus_por_1k_sus_dep,
-            v.leitos_privados_por_1k_benef,
-            v.taxa_ocupacao_real_sus_pct,
-            v.recl_pub_mensal_100k_sus_dep,
-            v.recl_priv_mensal_100k_benef,
-            v.indice_criticidade_sus
-        FROM vw_painel_municipal v
-        JOIN dim_municipio m ON m.cod_ibge_6 = v.cod_ibge_6
-        WHERE m.cod_microrregiao = :cod
-        ORDER BY v.populacao_ibge DESC
+            cod_ibge_6,
+            municipio,
+            populacao_ibge,
+            taxa_cobertura_planos_pct,
+            leitos_sus_por_1k_sus_dep,
+            leitos_privados_por_1k_benef,
+            taxa_ocupacao_real_sus_pct,
+            recl_pub_mensal_100k_sus_dep,
+            recl_priv_mensal_100k_benef,
+            indice_criticidade_sus
+        FROM semantic.vw_painel_municipal
+        WHERE cod_microrregiao = :cod
+        ORDER BY populacao_ibge DESC
         """,
         {"cod": cod},
     )
 
     causas_sus = fetch_all(
-        f"""
+        """
         SELECT
-            c.causa_detalhada,
-            SUM(c.qtd_reclamacoes_2026) AS qtd_reclamacoes_2026,
-            ROUND(SUM(c.media_mensal_2026)::numeric, 2) AS media_mensal_2026
-        FROM fato_causas_reclamacao c
-        JOIN dim_municipio m ON m.cod_ibge_6 = c.cod_ibge_6
-        WHERE m.cod_microrregiao = :cod
-          AND c.setor = 'PUBLICO_SUS'
-          {FILTRO_RUIDO_FALABR}
-        GROUP BY c.causa_detalhada
+            causa_detalhada,
+            SUM(qtd_reclamacoes_2026) AS qtd_reclamacoes_2026,
+            ROUND(SUM(media_mensal_2026)::numeric, 2) AS media_mensal_2026
+        FROM semantic.vw_causas_por_regiao
+        WHERE cod_microrregiao = :cod AND setor = 'PUBLICO_SUS'
+        GROUP BY causa_detalhada
         ORDER BY qtd_reclamacoes_2026 DESC
         LIMIT 8
         """,
@@ -452,13 +368,12 @@ def detalhe_microrregiao(cod_microrregiao: str):
     causas_ans = fetch_all(
         """
         SELECT
-            c.categoria_macro,
-            SUM(c.qtd_reclamacoes_2026) AS qtd_reclamacoes_2026,
-            ROUND(SUM(c.media_mensal_2026)::numeric, 2) AS media_mensal_2026
-        FROM fato_causas_reclamacao c
-        JOIN dim_municipio m ON m.cod_ibge_6 = c.cod_ibge_6
-        WHERE m.cod_microrregiao = :cod AND c.setor = 'PRIVADO_ANS'
-        GROUP BY c.categoria_macro
+            categoria_macro,
+            SUM(qtd_reclamacoes_2026) AS qtd_reclamacoes_2026,
+            ROUND(SUM(media_mensal_2026)::numeric, 2) AS media_mensal_2026
+        FROM semantic.vw_causas_por_regiao
+        WHERE cod_microrregiao = :cod AND setor = 'PRIVADO_ANS'
+        GROUP BY categoria_macro
         ORDER BY qtd_reclamacoes_2026 DESC
         LIMIT 8
         """,
@@ -468,23 +383,22 @@ def detalhe_microrregiao(cod_microrregiao: str):
     perfil_clinico = fetch_all(
         """
         SELECT
-            p.capitulo_cid10,
-            ROUND(SUM(p.internacoes_mensais_cid)::numeric, 1) AS internacoes_mensais_cid,
-            ROUND(SUM(p.diarias_uti_mensais_cid)::numeric, 1) AS diarias_uti_mensais_cid,
+            capitulo_cid10,
+            ROUND(SUM(internacoes_mensais_cid)::numeric, 1) AS internacoes_mensais_cid,
+            ROUND(SUM(diarias_uti_mensais_cid)::numeric, 1) AS diarias_uti_mensais_cid,
             ROUND(
-                (SUM(p.externas_amostra_cid)::numeric * 100.0)
-                / NULLIF(SUM(p.internacoes_amostra_cid)::numeric, 0),
+                (SUM(externas_amostra_cid)::numeric * 100.0)
+                / NULLIF(SUM(internacoes_amostra_cid)::numeric, 0),
                 1
             ) AS pct_invasao_polo_cid,
             ROUND(
-                (SUM(p.obitos_amostra_cid)::numeric * 100.0)
-                / NULLIF(SUM(p.internacoes_amostra_cid)::numeric, 0),
+                (SUM(obitos_amostra_cid)::numeric * 100.0)
+                / NULLIF(SUM(internacoes_amostra_cid)::numeric, 0),
                 2
             ) AS taxa_mortalidade_cid_pct
-        FROM fato_perfil_clinico_municipal p
-        JOIN dim_municipio m ON m.cod_ibge_6 = p.cod_ibge_6
-        WHERE m.cod_microrregiao = :cod
-        GROUP BY p.capitulo_cid10
+        FROM semantic.vw_perfil_clinico_regional
+        WHERE cod_microrregiao = :cod
+        GROUP BY capitulo_cid10
         ORDER BY internacoes_mensais_cid DESC
         LIMIT 10
         """,
@@ -520,7 +434,7 @@ def ranking_microrregioes(
     return fetch_all(
         f"""
         SELECT *
-        FROM vw_painel_microrregional
+        FROM semantic.vw_painel_microrregional
         WHERE (:uf IS NULL OR uf = :uf)
           AND populacao_total >= :pop_minima
           AND (:ordenar_priv = false OR beneficiarios_planos >= :benef_minimo)
@@ -557,7 +471,7 @@ def ranking_municipios(
     return fetch_all(
         f"""
         SELECT *
-        FROM vw_painel_municipal
+        FROM semantic.vw_painel_municipal
         WHERE (:uf IS NULL OR uf = :uf)
           AND populacao_ibge >= :pop_minima
         ORDER BY {order_sql}

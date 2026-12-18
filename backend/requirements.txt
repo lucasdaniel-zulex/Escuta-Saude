@@ -4,3 +4,4 @@ sqlalchemy>=2.0.36
 psycopg2-binary>=2.9.10
 python-dotenv>=1.0.1
 google-genai>=1.0.0
+sqlglot>=25.0.0
